@@ -61,12 +61,16 @@ type V2FormalWaybillVerifyResponse = {
 };
 
 function getV2BaseUrl() {
-  return (
+  const baseUrl =
     process.env.V2_BASE_URL ||
     process.env.V2_URL ||
-    process.env.NEXT_PUBLIC_V2_BASE_URL ||
-    "http://localhost:3000"
-  ).replace(/\/$/, "");
+    process.env.NEXT_PUBLIC_V2_BASE_URL;
+
+  if (!baseUrl?.trim()) {
+    throw new Error("未配置 V2_BASE_URL，无法调用 verceAiKaoShi（V2）接口。");
+  }
+
+  return baseUrl.trim().replace(/\/$/, "");
 }
 
 function getV2Headers() {
@@ -85,6 +89,38 @@ async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit, tim
   }
 }
 
+function parseJsonBody<T>(rawBody: string) {
+  if (!rawBody.trim()) {
+    return {} as T & { message?: string };
+  }
+
+  try {
+    return JSON.parse(rawBody) as T & { message?: string };
+  } catch {
+    throw new Error("V2 接口返回了非 JSON 响应。");
+  }
+}
+
+function shouldRetryCall(responseStatus: number | null, error: unknown) {
+  if (responseStatus !== null) {
+    return responseStatus === 429 || responseStatus >= 500;
+  }
+
+  if (!(error instanceof Error)) {
+    return true;
+  }
+
+  if (error.name === "AbortError") {
+    return true;
+  }
+
+  if (error.message.includes("未配置 V2_BASE_URL")) {
+    return false;
+  }
+
+  return !error.message.includes("非 JSON 响应");
+}
+
 async function callV2<T>(endpoint: string, init: RequestInit, requestSummary: Record<string, unknown>) {
   const config = await getWorkflowConfig();
   const baseUrl = getV2BaseUrl();
@@ -95,6 +131,8 @@ async function callV2<T>(endpoint: string, init: RequestInit, requestSummary: Re
 
   for (let attempt = 0; attempt <= config.v2RetryTimes; attempt += 1) {
     try {
+      responseStatus = null;
+
       const headers = new Headers(init.headers);
       headers.set("Content-Type", "application/json");
       headers.set("X-Request-Id", requestId);
@@ -113,11 +151,11 @@ async function callV2<T>(endpoint: string, init: RequestInit, requestSummary: Re
       );
 
       responseStatus = response.status;
-      const data = (await response.json()) as T & { message?: string };
+      const data = parseJsonBody<T>(await response.text());
 
       if (!response.ok) {
         lastError = data.message ?? `V2 接口返回 ${response.status}`;
-        if (attempt < config.v2RetryTimes) {
+        if ((response.status === 429 || response.status >= 500) && attempt < config.v2RetryTimes) {
           continue;
         }
         throw new Error(lastError);
@@ -136,7 +174,7 @@ async function callV2<T>(endpoint: string, init: RequestInit, requestSummary: Re
       return { data, requestId };
     } catch (error) {
       lastError = error instanceof Error ? error.message : "V2 接口调用失败";
-      if (attempt < config.v2RetryTimes) {
+      if (attempt < config.v2RetryTimes && shouldRetryCall(responseStatus, error)) {
         continue;
       }
     }

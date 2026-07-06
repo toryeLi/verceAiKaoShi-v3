@@ -4,6 +4,7 @@ import { DEFAULT_QC_RULES, DEFAULT_WORKFLOW_CONFIG } from "@/lib/defaults";
 
 declare global {
   var __v3_sql__: ReturnType<typeof postgres> | undefined;
+  var __v3_schema_ready__: Promise<boolean> | undefined;
 }
 
 export function getDb() {
@@ -35,7 +36,7 @@ export function getRequiredDb() {
   return sql;
 }
 
-export async function ensureV3Tables() {
+async function runV3Migrations() {
   const sql = getRequiredDb();
 
   await sql`
@@ -263,4 +264,15 @@ export async function ensureV3Tables() {
   }
 
   return true;
+}
+
+export async function ensureV3Tables() {
+  if (!global.__v3_schema_ready__) {
+    global.__v3_schema_ready__ = runV3Migrations().catch((error) => {
+      global.__v3_schema_ready__ = undefined;
+      throw error;
+    });
+  }
+
+  return global.__v3_schema_ready__;
 }
