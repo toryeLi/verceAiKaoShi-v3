@@ -62,9 +62,10 @@ const RESOLUTION_OPTIONS: Array<{ label: string; value: ResolutionType }> = [
 ];
 
 function buildHeaders(name: string, role: UserRole) {
+  const normalizedName = name.replace(/[\r\n]+/g, " ").trim();
   return {
     "Content-Type": "application/json",
-    "x-user-name": name,
+    "x-user-name": encodeURIComponent(normalizedName),
     "x-user-role": role,
   };
 }
