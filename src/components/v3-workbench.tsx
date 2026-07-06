@@ -90,6 +90,22 @@ function formatSourceKind(sourceKind: V3Ticket["sourceKind"]) {
   return sourceKind === "quality_control" ? "品控扫描" : "物流上报";
 }
 
+function formatExceptionType(exceptionType: V3Ticket["exceptionType"]) {
+  const map: Record<V3Ticket["exceptionType"], string> = {
+    lost: "丢件",
+    damaged: "破损",
+    rejected_by_customer: "客户拒收",
+    delivery_timeout: "超时未签收",
+    address_error: "地址错误",
+    quantity_mismatch: "数量不符",
+    appearance_damage: "外观破损",
+    spec_mismatch: "规格不符",
+    label_error: "标签错误",
+    batch_abnormal: "批次异常",
+  };
+  return map[exceptionType] ?? exceptionType;
+}
+
 function formatSnapshotSource(source: TicketDetailPayload["snapshotSource"]) {
   return source === "realtime_v2" ? "实时拉取 V2" : "本地快照";
 }
@@ -817,7 +833,7 @@ export function V3Workbench() {
                             <tr key={item.id}>
                               <td>{item.externalCode}</td>
                               <td>{item.sourceKind === "quality_control" ? "品控扫描" : "物流上报"}</td>
-                              <td>{item.exceptionType}</td>
+                              <td>{formatExceptionType(item.exceptionType)}</td>
                               <td>{item.status}</td>
                               <td>{item.currentApproverRole ?? "-"}</td>
                             </tr>
@@ -894,7 +910,7 @@ export function V3Workbench() {
                             >
                               <td>{item.externalCode}</td>
                               <td>{formatSourceKind(item.sourceKind)}</td>
-                              <td>{item.exceptionType}</td>
+                              <td>{formatExceptionType(item.exceptionType)}</td>
                               <td>{formatStatus(item.status)}</td>
                               <td>{item.amount}</td>
                               <td>{item.reporterName}</td>
