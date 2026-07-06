@@ -6,8 +6,7 @@ import type { WorkflowConfig } from "@/types/v3";
 
 export async function GET() {
   try {
-    const config = await getWorkflowConfig();
-    const qcRules = await listQcRules();
+    const [config, qcRules] = await Promise.all([getWorkflowConfig(), listQcRules()]);
     return NextResponse.json({ config, qcRules });
   } catch (error) {
     const message = error instanceof Error ? error.message : "读取配置失败";

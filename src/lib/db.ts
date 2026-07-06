@@ -42,10 +42,16 @@ async function runV3Migrations() {
   await sql`
     create table if not exists v3_waybill_snapshots (
       external_code text primary key,
+      sender_store text not null default '',
+      sender_name text not null default '',
+      sender_phone text not null default '',
+      sender_address text not null default '',
       receiver_store text not null default '',
       receiver_name text not null default '',
       receiver_phone text not null default '',
       receiver_address text not null default '',
+      amount numeric(12, 2) not null default 0,
+      waybill_status text not null default 'imported',
       sku_code text not null default '',
       sku_name text not null default '',
       sku_quantity numeric(12, 2) not null default 0,
@@ -55,6 +61,19 @@ async function runV3Migrations() {
       synced_at timestamptz not null default now(),
       payload jsonb not null default '{}'::jsonb
     );
+  `;
+
+  await sql`
+    alter table v3_waybill_snapshots
+    add column if not exists sender_store text not null default '',
+    add column if not exists sender_name text not null default '',
+    add column if not exists sender_phone text not null default '',
+    add column if not exists sender_address text not null default '',
+    add column if not exists amount numeric(12, 2) not null default 0,
+    add column if not exists waybill_status text not null default 'imported',
+    add column if not exists source_updated_at timestamptz null,
+    add column if not exists synced_at timestamptz not null default now(),
+    add column if not exists payload jsonb not null default '{}'::jsonb
   `;
 
   await sql`

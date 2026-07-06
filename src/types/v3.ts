@@ -45,15 +45,23 @@ export type SyncSource = "realtime_v2" | "local_snapshot";
 
 export type V2WaybillSnapshot = {
   externalCode: string;
+  senderStore: string;
+  senderName: string;
+  senderPhone: string;
+  senderAddress: string;
   receiverStore: string;
   receiverName: string;
   receiverPhone: string;
   receiverAddress: string;
+  amount: number;
+  waybillStatus: string;
+  sourceUpdatedAt?: string;
   skuCode: string;
   skuName: string;
   skuQuantity: number;
   skuSpec: string;
   note: string;
+  syncedAt?: string;
   submittedAt?: string;
   createdAt?: string;
 };

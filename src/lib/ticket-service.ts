@@ -1,7 +1,7 @@
 import type postgres from "postgres";
 
 import { ensureV3Tables, getRequiredDb } from "@/lib/db";
-import { getSnapshot, getTicketDetail, getWorkflowConfig, listQcRules } from "@/lib/repository";
+import { getSnapshot, getTicketDetail, getWorkflowConfig, listQcRules, mapTicket } from "@/lib/repository";
 import { getWaybillSnapshotFromV2, listWaybillsFromV2 } from "@/lib/v2-client";
 import type {
   ExceptionType,
@@ -12,6 +12,7 @@ import type {
   TicketStatus,
   UserRole,
   V2WaybillSnapshot,
+  V3Ticket,
 } from "@/types/v3";
 
 export type Actor = {
@@ -20,6 +21,13 @@ export type Actor = {
 };
 
 type DbTransaction = postgres.TransactionSql;
+
+const WORKFLOW_AUTOMATION_INTERVAL_MS = 30_000;
+
+declare global {
+  var __v3_workflow_automation_last_run_at__: number | undefined;
+  var __v3_workflow_automation_pending__: Promise<void> | undefined;
+}
 
 function addMinutes(date: Date, minutes: number) {
   return new Date(date.getTime() + minutes * 60_000).toISOString();
@@ -90,15 +98,15 @@ function mapDefaultResolution(
   return "compensate_customer";
 }
 
-async function getSnapshotOrThrow(externalCode: string) {
-  const { snapshot, requestId } = await getWaybillSnapshotFromV2(externalCode);
+async function getSnapshotOrThrow(externalCode: string, options?: { persist?: boolean }) {
+  const { snapshot, requestId } = await getWaybillSnapshotFromV2(externalCode, options);
   if (!snapshot) {
     throw new Error("运单不存在，或 V2 历史列表中无法匹配到该运单。");
   }
   return { snapshot, requestId };
 }
 
-export async function runWorkflowAutomation() {
+async function runWorkflowAutomationNow() {
   await ensureV3Tables();
   const sql = getRequiredDb();
   const config = await getWorkflowConfig();
@@ -276,6 +284,27 @@ export async function runWorkflowAutomation() {
   });
 }
 
+export async function runWorkflowAutomation(force = false) {
+  const lastRunAt = global.__v3_workflow_automation_last_run_at__ ?? 0;
+  if (!force && lastRunAt > 0 && Date.now() - lastRunAt < WORKFLOW_AUTOMATION_INTERVAL_MS) {
+    return;
+  }
+
+  if (global.__v3_workflow_automation_pending__) {
+    return global.__v3_workflow_automation_pending__;
+  }
+
+  global.__v3_workflow_automation_pending__ = runWorkflowAutomationNow()
+    .then(() => {
+      global.__v3_workflow_automation_last_run_at__ = Date.now();
+    })
+    .finally(() => {
+      global.__v3_workflow_automation_pending__ = undefined;
+    });
+
+  return global.__v3_workflow_automation_pending__;
+}
+
 export async function createLogisticsTicket(input: {
   externalCode: string;
   exceptionType: string;
@@ -284,7 +313,7 @@ export async function createLogisticsTicket(input: {
   actor: Actor;
 }) {
   const config = await getWorkflowConfig();
-  const { snapshot, requestId } = await getSnapshotOrThrow(input.externalCode.trim());
+  const { snapshot, requestId } = await getSnapshotOrThrow(input.externalCode.trim(), { persist: false });
   const severity = getSeverityForLogistics(input.exceptionType, input.amount);
   const initialStatus = determineInitialStatus(
     input.amount,
@@ -294,7 +323,71 @@ export async function createLogisticsTicket(input: {
 
   const sql = getRequiredDb();
   const id = crypto.randomUUID();
-  await sql`
+  const rows = await sql<Record<string, unknown>[]>`
+    with snapshot_upsert as (
+      insert into v3_waybill_snapshots (
+        external_code,
+        sender_store,
+        sender_name,
+        sender_phone,
+        sender_address,
+        receiver_store,
+        receiver_name,
+        receiver_phone,
+        receiver_address,
+        amount,
+        waybill_status,
+        sku_code,
+        sku_name,
+        sku_quantity,
+        sku_spec,
+        note,
+        source_updated_at,
+        synced_at,
+        payload
+      )
+      values (
+        ${snapshot.externalCode},
+        ${snapshot.senderStore},
+        ${snapshot.senderName},
+        ${snapshot.senderPhone},
+        ${snapshot.senderAddress},
+        ${snapshot.receiverStore},
+        ${snapshot.receiverName},
+        ${snapshot.receiverPhone},
+        ${snapshot.receiverAddress},
+        ${snapshot.amount},
+        ${snapshot.waybillStatus},
+        ${snapshot.skuCode},
+        ${snapshot.skuName},
+        ${snapshot.skuQuantity},
+        ${snapshot.skuSpec},
+        ${snapshot.note},
+        ${snapshot.sourceUpdatedAt ?? snapshot.submittedAt ?? null},
+        now(),
+        ${JSON.stringify(snapshot)}::jsonb
+      )
+      on conflict (external_code) do update
+      set sender_store = excluded.sender_store,
+          sender_name = excluded.sender_name,
+          sender_phone = excluded.sender_phone,
+          sender_address = excluded.sender_address,
+          receiver_store = excluded.receiver_store,
+          receiver_name = excluded.receiver_name,
+          receiver_phone = excluded.receiver_phone,
+          receiver_address = excluded.receiver_address,
+          amount = excluded.amount,
+          waybill_status = excluded.waybill_status,
+          sku_code = excluded.sku_code,
+          sku_name = excluded.sku_name,
+          sku_quantity = excluded.sku_quantity,
+          sku_spec = excluded.sku_spec,
+          note = excluded.note,
+          source_updated_at = excluded.source_updated_at,
+          synced_at = now(),
+          payload = excluded.payload
+      returning external_code
+    )
     insert into v3_exception_tickets (
       id,
       external_code,
@@ -321,7 +414,7 @@ export async function createLogisticsTicket(input: {
       sla_due_at,
       hold_due_at
     )
-    values (
+    select
       ${id},
       ${snapshot.externalCode},
       'logistics',
@@ -351,10 +444,19 @@ export async function createLogisticsTicket(input: {
           : config.level1TimeoutMinutes,
       )},
       null
-    )
+    from snapshot_upsert
+    returning *
   `;
 
-  return await getTicketDetail(id);
+  const ticketRow = rows[0];
+  if (!ticketRow) {
+    throw new Error("创建物流异常工单后未返回工单记录");
+  }
+
+  return {
+    ticket: mapTicket(ticketRow),
+    requestId,
+  } satisfies { ticket: V3Ticket; requestId: string };
 }
 
 function pickHigherSeverity(left: SeverityLevel, right: SeverityLevel) {

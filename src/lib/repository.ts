@@ -14,6 +14,36 @@ import type {
   WorkflowConfig,
 } from "@/types/v3";
 
+const WORKFLOW_CONFIG_CACHE_TTL_MS = 60_000;
+const QC_RULES_CACHE_TTL_MS = 60_000;
+const DEFAULT_WORKFLOW_CONFIG: WorkflowConfig = {
+  approvalAmountThresholdLevel2: 1200,
+  level1TimeoutMinutes: 120,
+  level2TimeoutMinutes: 240,
+  maxResubmitCount: 2,
+  qcDefaultHoldTimeoutMinutes: 45,
+  v2SyncPageSize: 50,
+  v2RequestTimeoutMs: 5000,
+  v2RetryTimes: 2,
+};
+
+declare global {
+  var __v3_workflow_config_cache__:
+    | {
+        value: WorkflowConfig;
+        expiresAt: number;
+      }
+    | undefined;
+  var __v3_workflow_config_pending__: Promise<WorkflowConfig> | undefined;
+  var __v3_qc_rules_cache__:
+    | {
+        value: QcRule[];
+        expiresAt: number;
+      }
+    | undefined;
+  var __v3_qc_rules_pending__: Promise<QcRule[]> | undefined;
+}
+
 function parseJson<T>(value: unknown, fallback: T): T {
   if (typeof value === "string") {
     try {
@@ -28,7 +58,7 @@ function parseJson<T>(value: unknown, fallback: T): T {
   return fallback;
 }
 
-function mapTicket(row: Record<string, unknown>): V3Ticket {
+export function mapTicket(row: Record<string, unknown>): V3Ticket {
   return {
     id: String(row.id),
     externalCode: String(row.external_code),
@@ -66,23 +96,45 @@ function mapSnapshot(row: Record<string, unknown> | undefined | null): V2Waybill
     return null;
   }
 
+  const payload = parseJson<Partial<V2WaybillSnapshot>>(row.payload, {});
+  const sourceUpdatedAt =
+    row.source_updated_at ? String(row.source_updated_at) : (payload.sourceUpdatedAt ?? payload.submittedAt);
+  const syncedAt = row.synced_at ? String(row.synced_at) : payload.syncedAt;
+
   return {
     externalCode: String(row.external_code),
+    senderStore: String(row.sender_store ?? ""),
+    senderName: String(row.sender_name ?? ""),
+    senderPhone: String(row.sender_phone ?? ""),
+    senderAddress: String(row.sender_address ?? ""),
     receiverStore: String(row.receiver_store ?? ""),
     receiverName: String(row.receiver_name ?? ""),
     receiverPhone: String(row.receiver_phone ?? ""),
     receiverAddress: String(row.receiver_address ?? ""),
+    amount: Number(row.amount ?? 0),
+    waybillStatus: String(row.waybill_status ?? "imported"),
+    sourceUpdatedAt,
     skuCode: String(row.sku_code ?? ""),
     skuName: String(row.sku_name ?? ""),
     skuQuantity: Number(row.sku_quantity ?? 0),
     skuSpec: String(row.sku_spec ?? ""),
     note: String(row.note ?? ""),
-    submittedAt: row.source_updated_at ? String(row.source_updated_at) : undefined,
-    createdAt: row.synced_at ? String(row.synced_at) : undefined,
+    syncedAt,
+    submittedAt: payload.submittedAt ?? sourceUpdatedAt,
+    createdAt: payload.createdAt,
   };
 }
 
 export async function getWorkflowConfig() {
+  const cached = global.__v3_workflow_config_cache__;
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
+  if (global.__v3_workflow_config_pending__) {
+    return global.__v3_workflow_config_pending__;
+  }
+
+  global.__v3_workflow_config_pending__ = (async () => {
   await ensureV3Tables();
   const sql = getRequiredDb();
   const rows = await sql<Record<string, unknown>[]>`
@@ -90,16 +142,19 @@ export async function getWorkflowConfig() {
     from v3_system_config
     where id = 'default'
   `;
-  return parseJson<WorkflowConfig>(rows[0]?.config, {
-    approvalAmountThresholdLevel2: 1200,
-    level1TimeoutMinutes: 120,
-    level2TimeoutMinutes: 240,
-    maxResubmitCount: 2,
-    qcDefaultHoldTimeoutMinutes: 45,
-    v2SyncPageSize: 50,
-    v2RequestTimeoutMs: 5000,
-    v2RetryTimes: 2,
-  });
+    const value = parseJson<WorkflowConfig>(rows[0]?.config, DEFAULT_WORKFLOW_CONFIG);
+    global.__v3_workflow_config_cache__ = {
+      value,
+      expiresAt: Date.now() + WORKFLOW_CONFIG_CACHE_TTL_MS,
+    };
+    return value;
+  })();
+
+  try {
+    return await global.__v3_workflow_config_pending__;
+  } finally {
+    global.__v3_workflow_config_pending__ = undefined;
+  }
 }
 
 export async function updateWorkflowConfig(config: WorkflowConfig) {
@@ -111,10 +166,23 @@ export async function updateWorkflowConfig(config: WorkflowConfig) {
         updated_at = now()
     where id = 'default'
   `;
+  global.__v3_workflow_config_cache__ = {
+    value: config,
+    expiresAt: Date.now() + WORKFLOW_CONFIG_CACHE_TTL_MS,
+  };
   return config;
 }
 
 export async function listQcRules() {
+  const cached = global.__v3_qc_rules_cache__;
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
+  if (global.__v3_qc_rules_pending__) {
+    return global.__v3_qc_rules_pending__;
+  }
+
+  global.__v3_qc_rules_pending__ = (async () => {
   await ensureV3Tables();
   const sql = getRequiredDb();
   const rows = await sql<Record<string, unknown>[]>`
@@ -122,23 +190,35 @@ export async function listQcRules() {
     from v3_qc_rules
     order by updated_at desc, id asc
   `;
-  return rows.map(
-    (row): QcRule => ({
-      id: String(row.id),
-      name: String(row.name),
-      subtype: row.subtype as QcRule["subtype"],
-      severity: row.severity as QcRule["severity"],
-      autoCreateTicket: Boolean(row.auto_create_ticket),
-      directToLevel2: Boolean(row.direct_to_level2),
-      quantityDiffThreshold: Number(row.quantity_diff_threshold ?? 0),
-      damageLevelThreshold: Number(row.damage_level_threshold ?? 0),
-      requireSpecMatch: Boolean(row.require_spec_match),
-      requireLabelMatch: Boolean(row.require_label_match),
-      holdTimeoutMinutes: Number(row.hold_timeout_minutes ?? 0),
-      enabled: Boolean(row.enabled),
-      updatedAt: String(row.updated_at),
-    }),
-  );
+    const value = rows.map(
+      (row): QcRule => ({
+        id: String(row.id),
+        name: String(row.name),
+        subtype: row.subtype as QcRule["subtype"],
+        severity: row.severity as QcRule["severity"],
+        autoCreateTicket: Boolean(row.auto_create_ticket),
+        directToLevel2: Boolean(row.direct_to_level2),
+        quantityDiffThreshold: Number(row.quantity_diff_threshold ?? 0),
+        damageLevelThreshold: Number(row.damage_level_threshold ?? 0),
+        requireSpecMatch: Boolean(row.require_spec_match),
+        requireLabelMatch: Boolean(row.require_label_match),
+        holdTimeoutMinutes: Number(row.hold_timeout_minutes ?? 0),
+        enabled: Boolean(row.enabled),
+        updatedAt: String(row.updated_at),
+      }),
+    );
+    global.__v3_qc_rules_cache__ = {
+      value,
+      expiresAt: Date.now() + QC_RULES_CACHE_TTL_MS,
+    };
+    return value;
+  })();
+
+  try {
+    return await global.__v3_qc_rules_pending__;
+  } finally {
+    global.__v3_qc_rules_pending__ = undefined;
+  }
 }
 
 export async function saveSnapshot(snapshot: V2WaybillSnapshot) {
@@ -147,10 +227,16 @@ export async function saveSnapshot(snapshot: V2WaybillSnapshot) {
   await sql`
     insert into v3_waybill_snapshots (
       external_code,
+      sender_store,
+      sender_name,
+      sender_phone,
+      sender_address,
       receiver_store,
       receiver_name,
       receiver_phone,
       receiver_address,
+      amount,
+      waybill_status,
       sku_code,
       sku_name,
       sku_quantity,
@@ -162,24 +248,36 @@ export async function saveSnapshot(snapshot: V2WaybillSnapshot) {
     )
     values (
       ${snapshot.externalCode},
+      ${snapshot.senderStore},
+      ${snapshot.senderName},
+      ${snapshot.senderPhone},
+      ${snapshot.senderAddress},
       ${snapshot.receiverStore},
       ${snapshot.receiverName},
       ${snapshot.receiverPhone},
       ${snapshot.receiverAddress},
+      ${snapshot.amount},
+      ${snapshot.waybillStatus},
       ${snapshot.skuCode},
       ${snapshot.skuName},
       ${snapshot.skuQuantity},
       ${snapshot.skuSpec},
       ${snapshot.note},
-      ${snapshot.submittedAt ?? null},
+      ${snapshot.sourceUpdatedAt ?? snapshot.submittedAt ?? null},
       now(),
       ${JSON.stringify(snapshot)}::jsonb
     )
     on conflict (external_code) do update
-    set receiver_store = excluded.receiver_store,
+    set sender_store = excluded.sender_store,
+        sender_name = excluded.sender_name,
+        sender_phone = excluded.sender_phone,
+        sender_address = excluded.sender_address,
+        receiver_store = excluded.receiver_store,
         receiver_name = excluded.receiver_name,
         receiver_phone = excluded.receiver_phone,
         receiver_address = excluded.receiver_address,
+        amount = excluded.amount,
+        waybill_status = excluded.waybill_status,
         sku_code = excluded.sku_code,
         sku_name = excluded.sku_name,
         sku_quantity = excluded.sku_quantity,

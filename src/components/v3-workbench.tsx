@@ -454,18 +454,24 @@ export function V3Workbench() {
             description: logisticsForm.description,
           }),
         });
-        const data = (await response.json()) as { item?: { ticket: V3Ticket } | TicketDetailPayload; message?: string };
+        const data = (await response.json()) as {
+          item?: { ticket: V3Ticket; requestId?: string } | TicketDetailPayload;
+          message?: string;
+        };
         if (!response.ok) {
           throw new Error(data.message ?? "创建物流异常失败");
         }
         setToast({ kind: "success", message: "物流异常工单已创建，并完成 V2 实时校验。" });
         setLogisticsForm({ externalCode: "", exceptionType: "lost", amount: "600", description: "" });
-        await refreshAll();
         setActiveSection("tickets");
-        const ticketId = (data.item as TicketDetailPayload | undefined)?.ticket?.id;
+        const ticketId = (data.item as { ticket?: V3Ticket } | TicketDetailPayload | undefined)?.ticket?.id;
         if (ticketId) {
+          setSelectedTicketId(ticketId);
           void refreshTicketDetail(ticketId);
         }
+        void refreshTickets(1);
+        void refreshDashboard();
+        void refreshMonitor();
       } catch (error) {
         const message = error instanceof Error ? error.message : "创建物流异常失败";
         setToast({ kind: "error", message });
@@ -985,14 +991,32 @@ export function V3Workbench() {
                       <div className="detail-block">
                         <h4>运单快照</h4>
                         <p>来源：{formatSnapshotSource(ticketDetail?.snapshotSource ?? "local_snapshot")}</p>
+                        <p>运单状态：{ticketDetail?.snapshot?.waybillStatus || "-"}</p>
+                        <p>
+                          金额：
+                          {ticketDetail?.snapshot ? ticketDetail.snapshot.amount.toFixed(2) : "-"}
+                        </p>
+                        <p>
+                          发件：
+                          {ticketDetail?.snapshot?.senderName ||
+                            ticketDetail?.snapshot?.senderStore ||
+                            "-"}
+                        </p>
+                        <p>
+                          收件：
+                          {ticketDetail?.snapshot?.receiverName ||
+                            ticketDetail?.snapshot?.receiverStore ||
+                            "-"}
+                        </p>
                         <p>SKU：{ticketDetail?.snapshot?.skuName || "-"}</p>
                         <p>数量：{ticketDetail?.snapshot?.skuQuantity ?? "-"}</p>
-                        <p>收货人：{ticketDetail?.snapshot?.receiverName || ticketDetail?.snapshot?.receiverStore || "-"}</p>
                         <p>地址：{ticketDetail?.snapshot?.receiverAddress || "-"}</p>
+                        <p>来源更新时间：{formatTime(ticketDetail?.snapshot?.sourceUpdatedAt ?? null)}</p>
+                        <p>快照同步时间：{formatTime(ticketDetail?.snapshot?.syncedAt ?? null)}</p>
                         <p className="muted-text">
                           {ticketDetail?.snapshotSource === "realtime_v2"
-                            ? "本次详情使用了 V2 实时数据。"
-                            : "当前展示的是 V3 本地快照，V2 不可用时用于降级展示。"}
+                            ? "本次详情使用了 V2 实时数据，运单状态与运单信息以 V2 为准。"
+                            : "当前展示的是 V3 本地只读快照，V2 不可用时用于降级展示，运单状态仍以 V2 为准。"}
                         </p>
                       </div>
 

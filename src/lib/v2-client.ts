@@ -4,10 +4,17 @@ import type { V2WaybillSnapshot } from "@/types/v3";
 type V2HistoryResponse = {
   items: Array<{
     externalCode: string;
+    senderStore: string;
+    senderName: string;
+    senderPhone: string;
+    senderAddress: string;
     receiverStore: string;
     receiverName: string;
     receiverPhone: string;
     receiverAddress: string;
+    amount: number;
+    waybillStatus: string;
+    sourceUpdatedAt?: string;
     skuCode: string;
     skuName: string;
     skuQuantity: number;
@@ -23,10 +30,17 @@ type V2HistoryResponse = {
 type V2FormalWaybill = {
   recordId: string;
   externalCode: string;
+  senderStore: string;
+  senderName: string;
+  senderPhone: string;
+  senderAddress: string;
   receiverStore: string;
   receiverName: string;
   receiverPhone: string;
   receiverAddress: string;
+  amount: number;
+  waybillStatus: string;
+  sourceUpdatedAt?: string;
   skuCode: string;
   skuName: string;
   skuQuantity: number;
@@ -161,7 +175,7 @@ async function callV2<T>(endpoint: string, init: RequestInit, requestSummary: Re
         throw new Error(lastError);
       }
 
-      await saveSyncLog({
+      void saveSyncLog({
         requestId,
         endpoint,
         requestSummary,
@@ -169,6 +183,8 @@ async function callV2<T>(endpoint: string, init: RequestInit, requestSummary: Re
         durationMs: Date.now() - startedAt,
         success: true,
         errorMessage: "",
+      }).catch((error) => {
+        console.error("saveSyncLog failed", error);
       });
 
       return { data, requestId };
@@ -180,7 +196,7 @@ async function callV2<T>(endpoint: string, init: RequestInit, requestSummary: Re
     }
   }
 
-  await saveSyncLog({
+  void saveSyncLog({
     requestId,
     endpoint,
     requestSummary,
@@ -188,41 +204,61 @@ async function callV2<T>(endpoint: string, init: RequestInit, requestSummary: Re
     durationMs: Date.now() - startedAt,
     success: false,
     errorMessage: lastError,
+  }).catch((error) => {
+    console.error("saveSyncLog failed", error);
   });
 
   throw new Error(lastError || "V2 接口调用失败");
 }
 
 function normalizeSnapshot(item: V2HistoryResponse["items"][number]): V2WaybillSnapshot {
+  const sourceUpdatedAt = item.sourceUpdatedAt ?? item.submittedAt;
+
   return {
     externalCode: item.externalCode,
+    senderStore: item.senderStore ?? "",
+    senderName: item.senderName ?? "",
+    senderPhone: item.senderPhone ?? "",
+    senderAddress: item.senderAddress ?? "",
     receiverStore: item.receiverStore ?? "",
     receiverName: item.receiverName ?? "",
     receiverPhone: item.receiverPhone ?? "",
     receiverAddress: item.receiverAddress ?? "",
+    amount: Number(item.amount ?? 0),
+    waybillStatus: item.waybillStatus ?? "imported",
+    sourceUpdatedAt,
     skuCode: item.skuCode ?? "",
     skuName: item.skuName ?? "",
     skuQuantity: Number(item.skuQuantity ?? 0),
     skuSpec: item.skuSpec ?? "",
     note: item.note ?? "",
-    submittedAt: item.submittedAt,
+    submittedAt: sourceUpdatedAt ?? item.submittedAt,
     createdAt: item.createdAt,
   };
 }
 
 function normalizeFormalSnapshot(item: V2FormalWaybill): V2WaybillSnapshot {
+  const sourceUpdatedAt = item.sourceUpdatedAt ?? item.submittedAt;
+
   return {
     externalCode: item.externalCode,
+    senderStore: item.senderStore ?? "",
+    senderName: item.senderName ?? "",
+    senderPhone: item.senderPhone ?? "",
+    senderAddress: item.senderAddress ?? "",
     receiverStore: item.receiverStore ?? "",
     receiverName: item.receiverName ?? "",
     receiverPhone: item.receiverPhone ?? "",
     receiverAddress: item.receiverAddress ?? "",
+    amount: Number(item.amount ?? 0),
+    waybillStatus: item.waybillStatus ?? "imported",
+    sourceUpdatedAt,
     skuCode: item.skuCode ?? "",
     skuName: item.skuName ?? "",
     skuQuantity: Number(item.skuQuantity ?? 0),
     skuSpec: item.skuSpec ?? "",
     note: item.note ?? "",
-    submittedAt: item.submittedAt,
+    submittedAt: sourceUpdatedAt ?? item.submittedAt,
     createdAt: item.createdAt,
   };
 }
@@ -273,7 +309,8 @@ export async function verifyWaybillInV2(externalCode: string) {
   };
 }
 
-export async function getWaybillSnapshotFromV2(externalCode: string) {
+export async function getWaybillSnapshotFromV2(externalCode: string, options?: { persist?: boolean }) {
+  const shouldPersist = options?.persist ?? true;
   const formalResult = await tryCallV2<V2FormalWaybillDetailResponse>(
     `/api/v3/waybills/${encodeURIComponent(externalCode)}`,
     { method: "GET" },
@@ -282,7 +319,9 @@ export async function getWaybillSnapshotFromV2(externalCode: string) {
 
   if (formalResult?.data.item) {
     const snapshot = normalizeFormalSnapshot(formalResult.data.item);
-    await saveSnapshot(snapshot);
+    if (shouldPersist) {
+      await saveSnapshot(snapshot);
+    }
     return {
       snapshot,
       requestId: formalResult.requestId,
@@ -306,7 +345,7 @@ export async function getWaybillSnapshotFromV2(externalCode: string) {
   const exact = (data.items ?? []).find((item) => item.externalCode === externalCode);
   const snapshot = exact ? normalizeSnapshot(exact) : null;
 
-  if (snapshot) {
+  if (snapshot && shouldPersist) {
     await saveSnapshot(snapshot);
   }
 
