@@ -1,0 +1,2 @@
+Error: Could not find a production build in the 'E:\torey\project-gitHub\verceAiKaoShi-v3\.next' directory. Try building your app with 'next build' before starting the production server. https://nextjs.org/docs/messages/production-start-no-build-id
+    at ignore-listed frames

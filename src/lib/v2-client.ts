@@ -364,8 +364,8 @@ export async function listWaybillsFromV2(page = 1, pageSize = 50) {
 
   if (formalResult) {
     const items = (formalResult.data.items ?? []).map(normalizeFormalSnapshot);
-    for (const snapshot of items) {
-      await saveSnapshot(snapshot);
+    if (items.length > 0) {
+      await Promise.all(items.map((snapshot) => saveSnapshot(snapshot)));
     }
 
     return {
@@ -382,8 +382,8 @@ export async function listWaybillsFromV2(page = 1, pageSize = 50) {
   );
 
   const items = (data.items ?? []).map(normalizeSnapshot);
-  for (const snapshot of items) {
-    await saveSnapshot(snapshot);
+  if (items.length > 0) {
+    await Promise.all(items.map((snapshot) => saveSnapshot(snapshot)));
   }
 
   return {

@@ -6,7 +6,9 @@ import { createLogisticsTicket, runWorkflowAutomation } from "@/lib/ticket-servi
 
 export async function GET(request: NextRequest) {
   try {
-    await runWorkflowAutomation();
+    void runWorkflowAutomation().catch((error) => {
+      console.error("runWorkflowAutomation failed in ticket list route", error);
+    });
     const { searchParams } = new URL(request.url);
     const data = await listTickets({
       page: Number(searchParams.get("page") ?? "1"),

@@ -5,7 +5,9 @@ import { runWorkflowAutomation } from "@/lib/ticket-service";
 
 export async function GET() {
   try {
-    await runWorkflowAutomation();
+    void runWorkflowAutomation().catch((error) => {
+      console.error("runWorkflowAutomation failed in monitor route", error);
+    });
     const items = await listSyncLogs(40);
     return NextResponse.json({ items });
   } catch (error) {

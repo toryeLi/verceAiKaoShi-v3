@@ -99,11 +99,31 @@ function mapDefaultResolution(
 }
 
 async function getSnapshotOrThrow(externalCode: string, options?: { persist?: boolean }) {
-  const { snapshot, requestId } = await getWaybillSnapshotFromV2(externalCode, options);
+  const normalizedExternalCode = externalCode.trim();
+  const localSnapshot = await getSnapshot(normalizedExternalCode);
+  if (localSnapshot) {
+    void getWaybillSnapshotFromV2(normalizedExternalCode, { persist: true }).catch((error) => {
+      console.error("refresh waybill snapshot from V2 failed", error);
+    });
+
+    return {
+      snapshot: localSnapshot,
+      requestId: `local-snapshot-${crypto.randomUUID()}`,
+      snapshotSyncMode: "local_snapshot" as const,
+      snapshotSyncedAt: localSnapshot.syncedAt ?? new Date().toISOString(),
+    };
+  }
+
+  const { snapshot, requestId } = await getWaybillSnapshotFromV2(normalizedExternalCode, options);
   if (!snapshot) {
     throw new Error("运单不存在，或 V2 历史列表中无法匹配到该运单。");
   }
-  return { snapshot, requestId };
+  return {
+    snapshot,
+    requestId,
+    snapshotSyncMode: "realtime_v2" as const,
+    snapshotSyncedAt: new Date().toISOString(),
+  };
 }
 
 async function runWorkflowAutomationNow() {
@@ -313,7 +333,10 @@ export async function createLogisticsTicket(input: {
   actor: Actor;
 }) {
   const config = await getWorkflowConfig();
-  const { snapshot, requestId } = await getSnapshotOrThrow(input.externalCode.trim(), { persist: false });
+  const { snapshot, requestId, snapshotSyncMode, snapshotSyncedAt } = await getSnapshotOrThrow(
+    input.externalCode.trim(),
+    { persist: false },
+  );
   const severity = getSeverityForLogistics(input.exceptionType, input.amount);
   const initialStatus = determineInitialStatus(
     input.amount,
@@ -435,8 +458,8 @@ export async function createLogisticsTicket(input: {
       1,
       ${requestId},
       null,
-      'realtime_v2',
-      now(),
+      ${snapshotSyncMode},
+      ${snapshotSyncedAt},
       ${addMinutes(
         new Date(),
         initialStatus === "pending_level2"
@@ -522,7 +545,9 @@ export async function submitQcScan(input: {
 }) {
   const config = await getWorkflowConfig();
   const rules = (await listQcRules()).filter((rule) => rule.enabled);
-  const { snapshot, requestId } = await getSnapshotOrThrow(input.externalCode.trim());
+  const { snapshot, requestId, snapshotSyncMode, snapshotSyncedAt } = await getSnapshotOrThrow(
+    input.externalCode.trim(),
+  );
 
   const hits = rules
     .map((rule) => ({
@@ -665,8 +690,8 @@ export async function submitQcScan(input: {
           1,
           ${requestId},
           ${relatedScanKey},
-          'realtime_v2',
-          now(),
+          ${snapshotSyncMode},
+          ${snapshotSyncedAt},
           ${addMinutes(
             new Date(),
             initialStatus === "pending_level2"

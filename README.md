@@ -114,3 +114,8 @@ npm run build
 
 - [接口文档](./docs/V2-V3-%E6%8E%A5%E5%8F%A3%E6%96%87%E6%A1%A3.md)
 - [需求理解与假设说明](./docs/%E9%9C%80%E6%B1%82%E7%90%86%E8%A7%A3%E4%B8%8E%E5%81%87%E8%AE%BE%E8%AF%B4%E6%98%8E.md)
+# V3 异步导入链路
+
+新增导入接口：`POST /api/import-tasks`（支持 multipart 的 `file`，或 JSON `{file_name,content}`），接口立即返回 `task_id`/`trace_id`。任务按 500 行批次写入 `import_tasks`、`import_task_batches` 和 `event_outbox`；调用 `PUT /api/import-tasks` 触发 worker（部署环境可由 cron/QStash 定时调用）。
+
+进度：`GET /api/import-tasks/:id`；行级错误：`GET /api/import-tasks/:id/errors`；链路：`GET /api/traces/:traceId`；聚合监控：`GET /api/import-monitor/summary`。数据库使用现有 `DATABASE_URL`，迁移由 `ensureV3Tables()` 自动执行。JSON/CSV 内容可直接用于本地验证，缺少 `sku_code` 的行记录为 `E001`，任务最终状态为 `PARTIAL_SUCCESS`。

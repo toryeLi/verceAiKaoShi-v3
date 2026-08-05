@@ -9,7 +9,9 @@ type Context = {
 
 export async function GET(_request: NextRequest, context: Context) {
   try {
-    await runWorkflowAutomation();
+    void runWorkflowAutomation().catch((error) => {
+      console.error("runWorkflowAutomation failed in ticket detail route", error);
+    });
     const { id } = await context.params;
     const item = await getTicketDetail(id);
     if (!item) {

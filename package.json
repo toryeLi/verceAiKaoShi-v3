@@ -6,7 +6,9 @@
     "dev": "next dev --port 3000",
     "build": "next build",
     "start": "next start --port 3000",
-    "lint": "eslint"
+    "lint": "eslint",
+    "seed:data": "node scripts/seed-data.mjs",
+    "generate:load": "node scripts/generate-load-data.mjs"
   },
   "dependencies": {
     "next": "16.2.5",

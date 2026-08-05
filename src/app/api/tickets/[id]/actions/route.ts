@@ -8,6 +8,33 @@ type Context = {
   params: Promise<{ id: string }>;
 };
 
+export async function GET(_request: NextRequest, context: Context) {
+  const { id } = await context.params;
+  return NextResponse.json({
+    ok: true,
+    ticketId: id,
+    endpoint: `/api/tickets/${id}/actions`,
+    method: "POST",
+    requiredBody: {
+      action: "approve | reject | resubmit | fast_release",
+      actionKey: "string",
+      expectedVersion: "number",
+      comment: "string (optional)",
+      resolutionType: "ResolutionType | null (optional)",
+    },
+    message: "该接口用于提交工单动作，请使用 POST 访问。",
+  });
+}
+
+export async function OPTIONS() {
+  return new NextResponse(null, {
+    status: 204,
+    headers: {
+      Allow: "GET, POST, OPTIONS",
+    },
+  });
+}
+
 export async function POST(request: NextRequest, context: Context) {
   try {
     const { id } = await context.params;

@@ -5,7 +5,9 @@ import { runWorkflowAutomation } from "@/lib/ticket-service";
 
 export async function GET() {
   try {
-    await runWorkflowAutomation();
+    void runWorkflowAutomation().catch((error) => {
+      console.error("runWorkflowAutomation failed in dashboard route", error);
+    });
     const data = await getDashboard();
     return NextResponse.json(data);
   } catch (error) {

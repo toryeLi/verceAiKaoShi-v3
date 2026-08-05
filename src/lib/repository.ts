@@ -372,157 +372,173 @@ export async function listTickets(params: {
   let countRows: Array<{ count: string }> = [];
 
   if (keyword && params.status && params.sourceKind) {
-    items = await sql<Record<string, unknown>[]>`
-      select *
-      from v3_exception_tickets
-      where status = ${params.status}
-        and source_kind = ${params.sourceKind}
-        and (
-          external_code ilike ${likeKeyword}
-          or reporter_name ilike ${likeKeyword}
-          or description ilike ${likeKeyword}
-        )
-      order by created_at desc
-      limit ${pageSize}
-      offset ${offset}
-    `;
-    countRows = await sql<Array<{ count: string }>>`
-      select count(*)::text as count
-      from v3_exception_tickets
-      where status = ${params.status}
-        and source_kind = ${params.sourceKind}
-        and (
-          external_code ilike ${likeKeyword}
-          or reporter_name ilike ${likeKeyword}
-          or description ilike ${likeKeyword}
-        )
-    `;
+    [items, countRows] = await Promise.all([
+      sql<Record<string, unknown>[]>`
+        select *
+        from v3_exception_tickets
+        where status = ${params.status}
+          and source_kind = ${params.sourceKind}
+          and (
+            external_code ilike ${likeKeyword}
+            or reporter_name ilike ${likeKeyword}
+            or description ilike ${likeKeyword}
+          )
+        order by created_at desc
+        limit ${pageSize}
+        offset ${offset}
+      `,
+      sql<Array<{ count: string }>>`
+        select count(*)::text as count
+        from v3_exception_tickets
+        where status = ${params.status}
+          and source_kind = ${params.sourceKind}
+          and (
+            external_code ilike ${likeKeyword}
+            or reporter_name ilike ${likeKeyword}
+            or description ilike ${likeKeyword}
+          )
+      `,
+    ]);
   } else if (keyword && params.status) {
-    items = await sql<Record<string, unknown>[]>`
-      select *
-      from v3_exception_tickets
-      where status = ${params.status}
-        and (
-          external_code ilike ${likeKeyword}
-          or reporter_name ilike ${likeKeyword}
-          or description ilike ${likeKeyword}
-        )
-      order by created_at desc
-      limit ${pageSize}
-      offset ${offset}
-    `;
-    countRows = await sql<Array<{ count: string }>>`
-      select count(*)::text as count
-      from v3_exception_tickets
-      where status = ${params.status}
-        and (
-          external_code ilike ${likeKeyword}
-          or reporter_name ilike ${likeKeyword}
-          or description ilike ${likeKeyword}
-        )
-    `;
+    [items, countRows] = await Promise.all([
+      sql<Record<string, unknown>[]>`
+        select *
+        from v3_exception_tickets
+        where status = ${params.status}
+          and (
+            external_code ilike ${likeKeyword}
+            or reporter_name ilike ${likeKeyword}
+            or description ilike ${likeKeyword}
+          )
+        order by created_at desc
+        limit ${pageSize}
+        offset ${offset}
+      `,
+      sql<Array<{ count: string }>>`
+        select count(*)::text as count
+        from v3_exception_tickets
+        where status = ${params.status}
+          and (
+            external_code ilike ${likeKeyword}
+            or reporter_name ilike ${likeKeyword}
+            or description ilike ${likeKeyword}
+          )
+      `,
+    ]);
   } else if (keyword && params.sourceKind) {
-    items = await sql<Record<string, unknown>[]>`
-      select *
-      from v3_exception_tickets
-      where source_kind = ${params.sourceKind}
-        and (
-          external_code ilike ${likeKeyword}
-          or reporter_name ilike ${likeKeyword}
-          or description ilike ${likeKeyword}
-        )
-      order by created_at desc
-      limit ${pageSize}
-      offset ${offset}
-    `;
-    countRows = await sql<Array<{ count: string }>>`
-      select count(*)::text as count
-      from v3_exception_tickets
-      where source_kind = ${params.sourceKind}
-        and (
-          external_code ilike ${likeKeyword}
-          or reporter_name ilike ${likeKeyword}
-          or description ilike ${likeKeyword}
-        )
-    `;
+    [items, countRows] = await Promise.all([
+      sql<Record<string, unknown>[]>`
+        select *
+        from v3_exception_tickets
+        where source_kind = ${params.sourceKind}
+          and (
+            external_code ilike ${likeKeyword}
+            or reporter_name ilike ${likeKeyword}
+            or description ilike ${likeKeyword}
+          )
+        order by created_at desc
+        limit ${pageSize}
+        offset ${offset}
+      `,
+      sql<Array<{ count: string }>>`
+        select count(*)::text as count
+        from v3_exception_tickets
+        where source_kind = ${params.sourceKind}
+          and (
+            external_code ilike ${likeKeyword}
+            or reporter_name ilike ${likeKeyword}
+            or description ilike ${likeKeyword}
+          )
+      `,
+    ]);
   } else if (params.status && params.sourceKind) {
-    items = await sql<Record<string, unknown>[]>`
-      select *
-      from v3_exception_tickets
-      where status = ${params.status}
-        and source_kind = ${params.sourceKind}
-      order by created_at desc
-      limit ${pageSize}
-      offset ${offset}
-    `;
-    countRows = await sql<Array<{ count: string }>>`
-      select count(*)::text as count
-      from v3_exception_tickets
-      where status = ${params.status}
-        and source_kind = ${params.sourceKind}
-    `;
+    [items, countRows] = await Promise.all([
+      sql<Record<string, unknown>[]>`
+        select *
+        from v3_exception_tickets
+        where status = ${params.status}
+          and source_kind = ${params.sourceKind}
+        order by created_at desc
+        limit ${pageSize}
+        offset ${offset}
+      `,
+      sql<Array<{ count: string }>>`
+        select count(*)::text as count
+        from v3_exception_tickets
+        where status = ${params.status}
+          and source_kind = ${params.sourceKind}
+      `,
+    ]);
   } else if (keyword) {
-    items = await sql<Record<string, unknown>[]>`
-      select *
-      from v3_exception_tickets
-      where (
-        external_code ilike ${likeKeyword}
-        or reporter_name ilike ${likeKeyword}
-        or description ilike ${likeKeyword}
-      )
-      order by created_at desc
-      limit ${pageSize}
-      offset ${offset}
-    `;
-    countRows = await sql<Array<{ count: string }>>`
-      select count(*)::text as count
-      from v3_exception_tickets
-      where (
-        external_code ilike ${likeKeyword}
-        or reporter_name ilike ${likeKeyword}
-        or description ilike ${likeKeyword}
-      )
-    `;
+    [items, countRows] = await Promise.all([
+      sql<Record<string, unknown>[]>`
+        select *
+        from v3_exception_tickets
+        where (
+          external_code ilike ${likeKeyword}
+          or reporter_name ilike ${likeKeyword}
+          or description ilike ${likeKeyword}
+        )
+        order by created_at desc
+        limit ${pageSize}
+        offset ${offset}
+      `,
+      sql<Array<{ count: string }>>`
+        select count(*)::text as count
+        from v3_exception_tickets
+        where (
+          external_code ilike ${likeKeyword}
+          or reporter_name ilike ${likeKeyword}
+          or description ilike ${likeKeyword}
+        )
+      `,
+    ]);
   } else if (params.status) {
-    items = await sql<Record<string, unknown>[]>`
-      select *
-      from v3_exception_tickets
-      where status = ${params.status}
-      order by created_at desc
-      limit ${pageSize}
-      offset ${offset}
-    `;
-    countRows = await sql<Array<{ count: string }>>`
-      select count(*)::text as count
-      from v3_exception_tickets
-      where status = ${params.status}
-    `;
+    [items, countRows] = await Promise.all([
+      sql<Record<string, unknown>[]>`
+        select *
+        from v3_exception_tickets
+        where status = ${params.status}
+        order by created_at desc
+        limit ${pageSize}
+        offset ${offset}
+      `,
+      sql<Array<{ count: string }>>`
+        select count(*)::text as count
+        from v3_exception_tickets
+        where status = ${params.status}
+      `,
+    ]);
   } else if (params.sourceKind) {
-    items = await sql<Record<string, unknown>[]>`
-      select *
-      from v3_exception_tickets
-      where source_kind = ${params.sourceKind}
-      order by created_at desc
-      limit ${pageSize}
-      offset ${offset}
-    `;
-    countRows = await sql<Array<{ count: string }>>`
-      select count(*)::text as count
-      from v3_exception_tickets
-      where source_kind = ${params.sourceKind}
-    `;
+    [items, countRows] = await Promise.all([
+      sql<Record<string, unknown>[]>`
+        select *
+        from v3_exception_tickets
+        where source_kind = ${params.sourceKind}
+        order by created_at desc
+        limit ${pageSize}
+        offset ${offset}
+      `,
+      sql<Array<{ count: string }>>`
+        select count(*)::text as count
+        from v3_exception_tickets
+        where source_kind = ${params.sourceKind}
+      `,
+    ]);
   } else {
-    items = await sql<Record<string, unknown>[]>`
-      select *
-      from v3_exception_tickets
-      order by created_at desc
-      limit ${pageSize}
-      offset ${offset}
-    `;
-    countRows = await sql<Array<{ count: string }>>`
-      select count(*)::text as count
-      from v3_exception_tickets
-    `;
+    [items, countRows] = await Promise.all([
+      sql<Record<string, unknown>[]>`
+        select *
+        from v3_exception_tickets
+        order by created_at desc
+        limit ${pageSize}
+        offset ${offset}
+      `,
+      sql<Array<{ count: string }>>`
+        select count(*)::text as count
+        from v3_exception_tickets
+      `,
+    ]);
   }
 
   return {
@@ -547,14 +563,39 @@ export async function getTicketDetail(id: string): Promise<TicketDetailPayload |
   }
 
   const ticket = mapTicket(ticketRow);
-  const snapshot = await getSnapshot(ticket.externalCode);
+  const [snapshotRows, approvalRows, compensationRows, inventoryRows, scanRows] = await Promise.all([
+    sql<Record<string, unknown>[]>`
+      select *
+      from v3_waybill_snapshots
+      where external_code = ${ticket.externalCode}
+    `,
+    sql<Record<string, unknown>[]>`
+      select *
+      from v3_approval_records
+      where ticket_id = ${id}
+      order by created_at asc
+    `,
+    sql<Record<string, unknown>[]>`
+      select *
+      from v3_compensation_records
+      where ticket_id = ${id}
+      order by created_at asc
+    `,
+    sql<Record<string, unknown>[]>`
+      select *
+      from v3_inventory_events
+      where ticket_id = ${id}
+      order by created_at asc
+    `,
+    sql<Record<string, unknown>[]>`
+      select *
+      from v3_scan_records
+      where ticket_id = ${id}
+      order by created_at asc
+    `,
+  ]);
+  const snapshot = mapSnapshot(snapshotRows[0]);
 
-  const approvalRows = await sql<Record<string, unknown>[]>`
-    select *
-    from v3_approval_records
-    where ticket_id = ${id}
-    order by created_at asc
-  `;
   const approvals = approvalRows.map(
     (row): ApprovalRecord => ({
       id: String(row.id),
@@ -571,13 +612,6 @@ export async function getTicketDetail(id: string): Promise<TicketDetailPayload |
       createdAt: String(row.created_at),
     }),
   );
-
-  const compensationRows = await sql<Record<string, unknown>[]>`
-    select *
-    from v3_compensation_records
-    where ticket_id = ${id}
-    order by created_at asc
-  `;
   const compensations = compensationRows.map(
     (row): CompensationRecord => ({
       id: String(row.id),
@@ -590,13 +624,6 @@ export async function getTicketDetail(id: string): Promise<TicketDetailPayload |
       createdAt: String(row.created_at),
     }),
   );
-
-  const inventoryRows = await sql<Record<string, unknown>[]>`
-    select *
-    from v3_inventory_events
-    where ticket_id = ${id}
-    order by created_at asc
-  `;
   const inventoryEvents = inventoryRows.map(
     (row): InventoryEvent => ({
       id: String(row.id),
@@ -610,13 +637,6 @@ export async function getTicketDetail(id: string): Promise<TicketDetailPayload |
       createdAt: String(row.created_at),
     }),
   );
-
-  const scanRows = await sql<Record<string, unknown>[]>`
-    select *
-    from v3_scan_records
-    where ticket_id = ${id}
-    order by created_at asc
-  `;
   const scanRecords = scanRows.map(
     (row): ScanRecord => ({
       id: String(row.id),
@@ -654,34 +674,33 @@ export async function getDashboard(): Promise<DashboardPayload> {
   await ensureV3Tables();
   const sql = getRequiredDb();
 
-  const statRows = await sql<Array<{ metric: string; value: string }>>`
-    select 'total' as metric, count(*)::text as value from v3_exception_tickets
-    union all
-    select 'pending_level1' as metric, count(*)::text as value from v3_exception_tickets where status = 'pending_level1'
-    union all
-    select 'pending_level2' as metric, count(*)::text as value from v3_exception_tickets where status = 'pending_level2'
-    union all
-    select 'completed' as metric, count(*)::text as value from v3_exception_tickets where status in ('completed', 'fast_released')
-    union all
-    select 'locked' as metric, count(*)::text as value from v3_scan_records where hold_status in ('locked', 'escalated')
-  `;
-
-  const syncRows = await sql<Array<{ success_count: string; total_count: string }>>`
-    select
-      count(*) filter (where success = true)::text as success_count,
-      count(*)::text as total_count
-    from v3_sync_logs
-    where created_at >= now() - interval '7 days'
-  `;
-
-  const recentTicketsRows = await sql<Record<string, unknown>[]>`
-    select *
-    from v3_exception_tickets
-    order by created_at desc
-    limit 8
-  `;
-
-  const recentLogs = await listSyncLogs(8);
+  const [statRows, syncRows, recentTicketsRows, recentLogs] = await Promise.all([
+    sql<Array<{ metric: string; value: string }>>`
+      select 'total' as metric, count(*)::text as value from v3_exception_tickets
+      union all
+      select 'pending_level1' as metric, count(*)::text as value from v3_exception_tickets where status = 'pending_level1'
+      union all
+      select 'pending_level2' as metric, count(*)::text as value from v3_exception_tickets where status = 'pending_level2'
+      union all
+      select 'completed' as metric, count(*)::text as value from v3_exception_tickets where status in ('completed', 'fast_released')
+      union all
+      select 'locked' as metric, count(*)::text as value from v3_scan_records where hold_status in ('locked', 'escalated')
+    `,
+    sql<Array<{ success_count: string; total_count: string }>>`
+      select
+        count(*) filter (where success = true)::text as success_count,
+        count(*)::text as total_count
+      from v3_sync_logs
+      where created_at >= now() - interval '7 days'
+    `,
+    sql<Record<string, unknown>[]>`
+      select *
+      from v3_exception_tickets
+      order by created_at desc
+      limit 8
+    `,
+    listSyncLogs(8),
+  ]);
   const syncSuccessRate =
     Number(syncRows[0]?.total_count ?? 0) > 0
       ? Math.round(

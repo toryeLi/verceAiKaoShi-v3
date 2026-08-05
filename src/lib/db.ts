@@ -7,6 +7,10 @@ declare global {
   var __v3_schema_ready__: Promise<boolean> | undefined;
 }
 
+const DB_POOL_MAX = Number(process.env.V3_DB_POOL_MAX ?? 6);
+const DB_IDLE_TIMEOUT_SECONDS = Number(process.env.V3_DB_IDLE_TIMEOUT_SECONDS ?? 60);
+const DB_CONNECT_TIMEOUT_SECONDS = Number(process.env.V3_DB_CONNECT_TIMEOUT_SECONDS ?? 10);
+
 export function getDb() {
   const databaseUrl =
     process.env.DATABASE_URL ||
@@ -19,8 +23,9 @@ export function getDb() {
 
   if (!global.__v3_sql__) {
     global.__v3_sql__ = postgres(databaseUrl, {
-      max: 1,
-      idle_timeout: 5,
+      max: Math.max(2, DB_POOL_MAX),
+      idle_timeout: Math.max(10, DB_IDLE_TIMEOUT_SECONDS),
+      connect_timeout: Math.max(3, DB_CONNECT_TIMEOUT_SECONDS),
       prepare: false,
     });
   }
@@ -97,6 +102,57 @@ async function runV3Migrations() {
       updated_at timestamptz not null default now()
     );
   `;
+
+  await sql`create table if not exists import_tasks (
+    id text primary key, file_name text not null, status text not null default 'PENDING',
+    total_rows integer not null default 0, processed_rows integer not null default 0,
+    success_rows integer not null default 0, failed_rows integer not null default 0,
+    total_batches integer not null default 0, completed_batches integer not null default 0,
+    trace_id text not null, degraded boolean not null default false,
+    created_at timestamptz not null default now(), completed_at timestamptz null
+  );
+  create index if not exists import_tasks_status_created_idx on import_tasks(status, created_at desc);
+  create table if not exists import_task_batches (
+    id text primary key, task_id text not null references import_tasks(id) on delete cascade,
+    unit_id text not null, batch_index integer not null, start_row integer not null, end_row integer not null,
+    status text not null default 'PENDING', retry_count integer not null default 0,
+    locked_at timestamptz null, completed_at timestamptz null, unique(task_id, unit_id)
+  );
+  create table if not exists import_task_errors (
+    id text primary key, task_id text not null references import_tasks(id) on delete cascade,
+    unit_id text not null, batch_index integer not null, row_number integer not null,
+    field_name text not null, raw_value text not null default '', error_code text not null,
+    error_reason text not null, trace_id text not null, created_at timestamptz not null default now()
+  );
+  create index if not exists import_task_errors_task_idx on import_task_errors(task_id, unit_id, error_code);
+  create table if not exists event_outbox (
+    id text primary key, aggregate_id text not null, event_type text not null,
+    payload jsonb not null, status text not null default 'PENDING', retry_count integer not null default 0,
+    next_retry_at timestamptz not null default now(), created_at timestamptz not null default now(), sent_at timestamptz null
+  );
+  create index if not exists event_outbox_dispatch_idx on event_outbox(status, next_retry_at);
+  create table if not exists batch_performance_log (
+    id text primary key, task_id text not null, unit_id text not null, batch_index integer not null,
+    parse_duration_ms integer not null default 0, rule_duration_ms integer not null default 0,
+    validate_duration_ms integer not null default 0, insert_duration_ms integer not null default 0,
+    total_duration_ms integer not null default 0, status text not null, trace_id text not null, created_at timestamptz not null default now(), unique(task_id, unit_id)
+  );
+  create table if not exists trace_events (
+    id text primary key, trace_id text not null, task_id text not null, unit_id text null,
+    event_name text not null, event_status text not null, message text not null default '', occurred_at timestamptz not null default now()
+  );
+  create index if not exists trace_events_trace_idx on trace_events(trace_id, occurred_at);
+  `;
+  await sql`create table if not exists sku_master (
+    id text primary key, sku_code text not null unique, name text not null default '',
+    spec text not null default '', unit text not null default '', created_at timestamptz not null default now()
+  );
+  create table if not exists import_waybills (
+    id text primary key, task_id text not null references import_tasks(id) on delete cascade,
+    external_order_no text not null, sku_code text not null, quantity numeric(12,2) not null default 0,
+    payload jsonb not null default '{}'::jsonb, created_at timestamptz not null default now(),
+    unique(task_id, external_order_no)
+  );`;
 
   await sql`
     create table if not exists v3_qc_rules (
@@ -285,9 +341,50 @@ async function runV3Migrations() {
   return true;
 }
 
+function isMissingSchemaError(error: unknown) {
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+
+  const code = "code" in error ? String(error.code ?? "") : "";
+  return code === "42P01" || code === "42703" || code === "42704";
+}
+
+async function canReuseExistingSchema() {
+  const sql = getRequiredDb();
+
+  try {
+    await sql`select external_code, payload, synced_at from v3_waybill_snapshots limit 1`;
+    await sql`
+      select id, config, updated_at
+      from v3_system_config
+      where id = 'default'
+      limit 1
+    `;
+    await sql`select id, subtype, enabled from v3_qc_rules limit 1`;
+    await sql`
+      select id, external_code, snapshot_sync_mode, snapshot_synced_at
+      from v3_exception_tickets
+      limit 1
+    `;
+    return true;
+  } catch (error) {
+    if (isMissingSchemaError(error)) {
+      return false;
+    }
+    throw error;
+  }
+}
+
 export async function ensureV3Tables() {
   if (!global.__v3_schema_ready__) {
-    global.__v3_schema_ready__ = runV3Migrations().catch((error) => {
+    global.__v3_schema_ready__ = (async () => {
+      const schemaReady = await canReuseExistingSchema();
+      if (schemaReady) {
+        return true;
+      }
+      return runV3Migrations();
+    })().catch((error) => {
       global.__v3_schema_ready__ = undefined;
       throw error;
     });
